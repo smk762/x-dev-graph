@@ -1,6 +1,6 @@
 {
   "name": "x-dev-graph",
-  "version": "0.1.0",
+  "version": "0.4.0",
   "private": true,
   "license": "MIT",
   "description": "Local-first Chrome extension that maps a developer's network between X and developer platforms.",
@@ -10,7 +10,9 @@
     "build": "tsc --noEmit && vite build && node scripts/verify-dist.mjs",
     "typecheck": "tsc --noEmit",
     "preview": "vite preview",
-    "verify": "node scripts/verify-dist.mjs"
+    "verify": "node scripts/verify-dist.mjs",
+    "test": "vitest run",
+    "pack": "npm run build && cd dist && zip -r ../x-dev-graph.zip ."
   },
   "engines": {
     "node": ">=20"
@@ -19,6 +21,7 @@
     "@crxjs/vite-plugin": "^3.0.0",
     "@types/chrome": "^0.3.10",
     "typescript": "^5.9.3",
-    "vite": "^8.4.4"
+    "vite": "^8.4.4",
+    "vitest": "^3.2.7"
   }
 }

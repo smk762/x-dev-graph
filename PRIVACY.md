@@ -17,6 +17,7 @@ When you use it, the extension reads pages and public profile information needed
 - Your signed-in X mutuals or following list, from an X tab you already have open
 - Your signed-in dev.to following and followers lists, from `dev.to/dashboard/following_users` and `dev.to/dashboard/user_followers`
 - Public profile fields on developer platforms, such as linked social handles, websites, and bios
+- Optional personal websites, only if you grant website access during a scan
 
 Those reads use your existing browser session where a signed-in page is required. The extension does not ask you to paste cookies or tokens.
 
@@ -26,13 +27,13 @@ The extension stores the following in `chrome.storage.local`:
 
 - UI settings, such as whether to read X mutuals or following
 - Scan progress, so a scan can be cancelled or resumed
-- Timestamped scan results and match proofs, once scanners ship
+- Timestamped scan results and match proofs
 
 This data stays on your computer. Uninstalling the extension removes it with Chrome's extension storage, unless you export a copy yourself.
 
 ## What leaves the browser
 
-Lookups go from your browser to the platforms being mapped (X, dev.to, GitHub, Hashnode, Substack, Bluesky) so the extension can read public profile information. Those requests are the same class of traffic as visiting the pages yourself.
+Lookups go from your browser to the platforms being mapped (X, dev.to, GitHub, Hashnode, Substack, Bluesky) and, if you allow it, to personal websites linked from those profiles. Those requests are the same class of traffic as visiting the pages yourself.
 
 The extension does not send your lists, matches, or settings to the developer or to any other server operated for this project.
 
@@ -41,18 +42,18 @@ The extension does not send your lists, matches, or settings to the developer or
 - Follow, unfollow, post, like, or DM
 - Inject ads or trackers
 - Load remote scripts, fonts, or analytics
-- Request access to every website
+- Require access to every website
 
 ## Permissions
 
 | Permission | Why |
 | --- | --- |
-| `storage` | Save settings and, later, scan snapshots locally |
+| `storage` | Save settings and scan snapshots locally |
 | `sidePanel` | Show the graph workspace |
-| Host access to X and dev.to | Detect signed-in source tabs and, later, read your lists |
-
-Later milestones will add host access only for the platforms being looked up.
+| `scripting` | Reattach a reader after the extension opens a source list |
+| Host access to X, dev.to, GitHub, Hashnode, Substack, Bluesky | Read signed-in lists and public profiles |
+| Optional website access | Verify personal-site hops during a scan |
 
 ## Contact
 
-This repository does not operate a data-collection service. Privacy questions belong with the project maintainer in the repository issues, once the project is published.
+Privacy questions belong in this repository's GitHub issues.

@@ -30,12 +30,21 @@ export default defineManifest((env) => ({
     service_worker: "src/background/index.ts",
     type: "module",
   },
-  permissions: ["storage", "sidePanel"],
+  permissions: ["storage", "sidePanel", "scripting"],
   host_permissions: [
     "https://x.com/*",
     "https://twitter.com/*",
     "https://dev.to/*",
+    "https://github.com/*",
+    "https://raw.githubusercontent.com/*",
+    "https://hashnode.com/*",
+    "https://*.hashnode.dev/*",
+    "https://substack.com/*",
+    "https://*.substack.com/*",
+    "https://bsky.app/*",
+    "https://public.api.bsky.app/*",
   ],
+  optional_host_permissions: ["https://*/*"],
   content_scripts: [
     {
       matches: ["https://x.com/*", "https://twitter.com/*"],

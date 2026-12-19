@@ -6,11 +6,17 @@ import type {
   TabPresence,
 } from "../shared/types";
 import { dashboardListFromUrl, isDevtoUrl, isXUrl } from "../shared/urls";
+import { requestCancel, resumeScan, startScan } from "../scan/runner";
 
 const reportsByTab = new Map<number, PageReport>();
 
 chrome.runtime.onInstalled.addListener(() => {
   void chrome.sidePanel.setPanelBehavior({ openPanelOnActionClick: false });
+  void resumeScan();
+});
+
+chrome.runtime.onStartup.addListener(() => {
+  void resumeScan();
 });
 
 chrome.tabs.onRemoved.addListener((tabId) => {
@@ -33,6 +39,22 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       const reply: RuntimeMessage = { type: "SESSION_STATUS", status };
       sendResponse(reply);
     });
+    return true;
+  }
+
+  if (message.type === "START_SCAN") {
+    void startScan(message.kind).then(() => sendResponse({ ok: true }));
+    return true;
+  }
+
+  if (message.type === "CANCEL_SCAN") {
+    requestCancel();
+    sendResponse({ ok: true });
+    return;
+  }
+
+  if (message.type === "RESUME_SCAN") {
+    void resumeScan().then(() => sendResponse({ ok: true }));
     return true;
   }
 });

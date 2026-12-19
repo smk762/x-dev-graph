@@ -84,38 +84,38 @@ No account tokens are stored. Session cookies stay in the browser and are used o
 
 ## Milestones
 
-### Milestone 1 — Scaffold (current)
+### Milestone 1 — Scaffold (done)
 
 - TypeScript + Vite + Manifest V3
 - Popup and side panel UI
 - `chrome.storage.local` settings store
-- Minimal host permissions for X and dev.to
 - Signed-in tab detection
 - `README.md`, `PLAN.md`, `PRIVACY.md`
 
-### Milestone 2 — X → Dev platforms scanner
+### Milestone 2 — X → Dev platforms scanner (done)
 
 - Extract mutuals or following from a signed-in X tab
 - Rate-limited multi-hop lookups across the five platforms
 - Progress UI with cancel and resume
 - Proof labels on every confirmed match
 
-### Milestone 3 — dev.to → X reverse scanner
+### Milestone 3 — dev.to → X reverse scanner (done)
 
 - Read signed-in following and followers dashboard pages
 - Resolve X handles via `by_username`, then GitHub / website hops
 - Flag people you do not already follow on X (display only)
 
-### Milestone 4 — Snapshots and export
+### Milestone 4 — Snapshots and export (done)
 
 - Save timestamped scans in `chrome.storage.local`
 - Highlight profiles discovered since the previous scan
 - Export CSV and JSON
 
-### Milestone 5 — Chrome Web Store prep
+### Milestone 5 — Chrome Web Store prep (in repo, store upload remaining)
 
-- Listing copy, icons, screenshots
+- Listing copy, icons, screenshot checklist
 - Privacy disclosures consistent with `PRIVACY.md`
+- GitHub release zip; Chrome Web Store upload stays manual
 
 ## Read-only invariant
 

@@ -9,11 +9,19 @@ if (!existsSync(manifestPath)) {
 }
 
 const manifest = JSON.parse(readFileSync(manifestPath, "utf8"));
-const allowedPermissions = new Set(["storage", "sidePanel"]);
+const allowedPermissions = new Set(["storage", "sidePanel", "scripting"]);
 const allowedHosts = new Set([
   "https://x.com/*",
   "https://twitter.com/*",
   "https://dev.to/*",
+  "https://github.com/*",
+  "https://raw.githubusercontent.com/*",
+  "https://hashnode.com/*",
+  "https://*.hashnode.dev/*",
+  "https://substack.com/*",
+  "https://*.substack.com/*",
+  "https://bsky.app/*",
+  "https://public.api.bsky.app/*",
 ]);
 
 if (manifest.manifest_version !== 3) {
@@ -46,6 +54,10 @@ for (const host of manifest.host_permissions ?? []) {
 
 if ((manifest.host_permissions ?? []).includes("<all_urls>")) {
   fail("Broad <all_urls> host permission is not allowed.");
+}
+
+if ((manifest.host_permissions ?? []).includes("https://*/*")) {
+  fail("https://*/* must stay optional, not required.");
 }
 
 const requiredFiles = [

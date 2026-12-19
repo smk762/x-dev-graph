@@ -260,3 +260,45 @@ select {
 .actions button {
   flex: 1;
 }
+
+.match {
+  border-top: 1px solid var(--line);
+  padding: 10px 0;
+}
+
+.match:first-child {
+  border-top: 0;
+  padding-top: 0;
+}
+
+.match strong {
+  display: block;
+  margin-bottom: 6px;
+}
+
+.match-line {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 12px;
+  margin-top: 4px;
+}
+
+.proof {
+  color: var(--proof);
+}
+
+.proof.new {
+  color: var(--accent);
+}
+
+.flag {
+  display: inline-block;
+  margin: 4px 0 6px;
+  color: var(--warn);
+  font-size: 11px;
+}
+
+#scan-progress {
+  margin-top: 10px;
+}

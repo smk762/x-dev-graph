@@ -1,5 +1,10 @@
 import { isRuntimeMessage } from "../shared/messages";
-import type { PageReport, RuntimeMessage } from "../shared/types";
+import type {
+  CollectedList,
+  PageReport,
+  RuntimeMessage,
+  SourcePerson,
+} from "../shared/types";
 import { dashboardListFromUrl } from "../shared/urls";
 
 function readHandle(): string | null {
@@ -53,14 +58,141 @@ function publish(): void {
 }
 
 chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
-  if (!isRuntimeMessage(message) || message.type !== "GET_PAGE_REPORT") {
+  if (!isRuntimeMessage(message)) {
     return;
   }
-  const reply: RuntimeMessage = {
-    type: "PAGE_REPORT",
-    report: collectReport(),
-  };
-  sendResponse(reply);
+  if (message.type === "GET_PAGE_REPORT") {
+    sendResponse({
+      type: "PAGE_REPORT",
+      report: collectReport(),
+    } satisfies RuntimeMessage);
+    return;
+  }
+  if (message.type === "COLLECT_DEVTO_LIST") {
+    void collectDevtoList()
+      .then((list) => {
+        sendResponse({ type: "COLLECTED_LIST", list } satisfies RuntimeMessage);
+      })
+      .catch((error: unknown) => {
+        sendResponse({
+          type: "COLLECT_ERROR",
+          error:
+            error instanceof Error
+              ? error.message
+              : "Could not read the dev.to dashboard list.",
+        } satisfies RuntimeMessage);
+      });
+    return true;
+  }
 });
+
+async function collectDevtoList(): Promise<CollectedList> {
+  const listKind = dashboardListFromUrl(location.href);
+  if (!listKind) {
+    throw new Error(
+      "Open dev.to/dashboard/following_users or user_followers first.",
+    );
+  }
+
+  const people = new Map<string, SourcePerson>();
+  if (listKind === "following_users") {
+    for (const person of await fetchFollowingPages()) {
+      people.set(person.handle.toLowerCase(), person);
+    }
+  }
+
+  let stableRounds = 0;
+  for (let round = 0; round < 20 && stableRounds < 3; round += 1) {
+    const before = people.size;
+    for (const person of readDashboardPeople(listKind)) {
+      people.set(person.handle.toLowerCase(), person);
+    }
+    stableRounds = people.size === before ? stableRounds + 1 : 0;
+    window.scrollTo(0, document.body.scrollHeight);
+    await wait(500);
+  }
+
+  return { people: [...people.values()], pageUrl: location.href };
+}
+
+async function fetchFollowingPages(): Promise<SourcePerson[]> {
+  const people: SourcePerson[] = [];
+  for (let page = 0; page < 30; page += 1) {
+    const signature = Math.floor(Date.now() / 4e5);
+    const response = await fetch(
+      `/followings/users?page=${page}&controller_action=following_users&signature=${signature}`,
+      { credentials: "include", headers: { Accept: "application/json" } },
+    );
+    if (!response.ok) {
+      break;
+    }
+    const rows = (await response.json()) as Array<{
+      username?: string;
+      name?: string;
+      path?: string;
+    }>;
+    if (!Array.isArray(rows) || rows.length === 0) {
+      break;
+    }
+    for (const row of rows) {
+      if (!row.username) {
+        continue;
+      }
+      people.push({
+        id: row.username.toLowerCase(),
+        handle: row.username,
+        name: row.name ?? null,
+        bio: null,
+        urls: [`https://dev.to/${row.username}`],
+        profileUrl: `https://dev.to/${row.username}`,
+        list: "following",
+      });
+    }
+  }
+  return people;
+}
+
+function readDashboardPeople(
+  listKind: "following_users" | "user_followers",
+): SourcePerson[] {
+  const nodes = [
+    ...document.querySelectorAll<HTMLElement>(
+      ".single-article .dashboard-username, .single-article a.block-link",
+    ),
+  ];
+  const people: SourcePerson[] = [];
+  for (const node of nodes) {
+    const text = node.textContent?.trim() ?? "";
+    const href =
+      node instanceof HTMLAnchorElement
+        ? node.getAttribute("href")
+        : node.closest("a")?.getAttribute("href");
+    const handle = text.startsWith("@")
+      ? text.slice(1)
+      : href?.split("/").filter(Boolean)[0];
+    if (!handle || !/^[A-Za-z0-9_]+$/.test(handle)) {
+      continue;
+    }
+    if (["dashboard", "enter", "search", "settings"].includes(handle)) {
+      continue;
+    }
+    people.push({
+      id: handle.toLowerCase(),
+      handle,
+      name: null,
+      bio: null,
+      urls: [`https://dev.to/${handle}`],
+      profileUrl: `https://dev.to/${handle}`,
+      list: listKind === "following_users" ? "following" : "followers",
+    });
+  }
+  return people;
+}
+
+function wait(ms: number): Promise<void> {
+  return new Promise((resolve) => {
+    window.setTimeout(resolve, ms);
+  });
+}
 
 publish();

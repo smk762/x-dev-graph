@@ -4,6 +4,8 @@ X Dev Graph is a free, local-first Chrome extension that maps a developer's netw
 
 It uses your already signed-in browser tabs, public profile pages, and `chrome.storage.local`. There is no paid API, no API key, no remote backend, and no telemetry. The extension is strictly read-only: it never follows, unfollows, posts, or sends DMs.
 
+[![CI](https://github.com/smk762/x-dev-graph/actions/workflows/ci.yml/badge.svg)](https://github.com/smk762/x-dev-graph/actions/workflows/ci.yml)
+
 ## Why this exists
 
 X's official API is paid. Forem's public API has no endpoint for the people you follow, and `GET /api/followers/users` needs a personal API key and disables CORS. Signed-in pages already show those lists:
@@ -15,9 +17,7 @@ A match is confirmed only with proof. Bare username collisions are ignored. See 
 
 ## Current status
 
-Milestone 1 is in place: Manifest V3 scaffold, TypeScript + Vite, popup, side panel, local storage, and signed-in tab detection for X and dev.to.
-
-Scanners, snapshot diffing, and Chrome Web Store packaging land in later milestones.
+Milestones 1–4 are implemented: scaffold, both scanners, proof labels, cancel/resume, local snapshots, new-match highlighting, and CSV/JSON export. Milestone 5 store assets live in [`store/`](store/).
 
 ## Requirements
 
@@ -28,6 +28,7 @@ Scanners, snapshot diffing, and Chrome Web Store packaging land in later milesto
 
 ```bash
 npm install
+npm test
 npm run build
 ```
 
@@ -40,48 +41,47 @@ Load the unpacked extension:
 
 Click the toolbar icon for the popup, then **Open side panel** for the full workspace.
 
-For development with rebuilds:
+How to scan:
 
-```bash
-npm run dev
-```
-
-Load `dist/` the same way. After each change, reload the extension on `chrome://extensions`.
+1. Sign in to X, and to dev.to if you want the reverse scan.
+2. Open the side panel and start **X → Dev platforms** or **dev.to → X**.
+3. If asked, allow optional website access so personal-site hops can be verified.
+4. Keep the source tab open while the scan runs. Cancel and resume from the same panel.
 
 ## Scripts
 
 | Command | Purpose |
 | --- | --- |
 | `npm run dev` | Vite + CRXJS development build into `dist/` |
+| `npm test` | Unit tests for matching helpers, diffs, and export |
 | `npm run build` | Typecheck, production build, manifest verification |
-| `npm run typecheck` | TypeScript only |
-| `npm run verify` | Check an existing `dist/` build |
+| `npm run pack` | Build and zip `dist/` for a GitHub release |
+
+## Publishing
+
+This is a Chrome extension, not an npm package. Do not publish it to the npm registry.
+
+- GitHub Releases attach a zip of the unpacked build when you push a `v*` tag.
+- Chrome Web Store upload is a separate step using the zip and [`store/LISTING.md`](store/LISTING.md).
+- npm trusted publishing / OIDC is for packages on npm. It does not apply here.
 
 ## Permissions
 
-Milestone 1 asks only for what the scaffold needs:
-
-- `storage` — persist settings in `chrome.storage.local`
+- `storage` — persist settings and scans in `chrome.storage.local`
 - `sidePanel` — the graph workspace
-- Host access to `x.com`, `twitter.com`, and `dev.to` — detect signed-in source tabs
+- `scripting` — recover a content script after the extension navigates a source tab
+- Host access to X, dev.to, GitHub, Hashnode, Substack, and Bluesky
+- Optional `https://*/*` — only if you allow personal-website hops during a scan
 
-Later milestones will add host access for GitHub, Hashnode, Substack, and Bluesky lookups. The extension never requests `<all_urls>`.
+The extension never requires `<all_urls>`.
 
 ## Privacy
 
 Everything stays on your machine. Read [PRIVACY.md](PRIVACY.md).
 
-## Project layout
+## Contributing
 
-```
-manifest.config.ts     MV3 manifest
-src/background/        Service worker
-src/content/           X and dev.to page detectors
-src/popup/             Toolbar popup
-src/sidepanel/         Side panel workspace
-src/shared/            Storage, messages, types
-src/ui/                Shared UI
-```
+See [CONTRIBUTING.md](CONTRIBUTING.md) and [SECURITY.md](SECURITY.md).
 
 ## License
 

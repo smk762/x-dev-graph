@@ -1,6 +1,13 @@
-import { SCHEMA_VERSION, STORAGE_KEY } from "./constants";
+import { MAX_SNAPSHOTS, SCHEMA_VERSION, STORAGE_KEY } from "./constants";
 import { DEFAULT_PLATFORMS } from "./platforms";
-import type { PlatformFlags, Settings, StoredState, XSourceList } from "./types";
+import type {
+  ActiveScan,
+  PlatformFlags,
+  ScanSnapshot,
+  Settings,
+  StoredState,
+  XSourceList,
+} from "./types";
 
 export const DEFAULT_SETTINGS: Settings = {
   xSource: "mutuals",
@@ -14,6 +21,8 @@ export const DEFAULT_STATE: StoredState = {
     platforms: { ...DEFAULT_SETTINGS.platforms },
   },
   lastOpenedAt: null,
+  activeScan: null,
+  snapshots: [],
 };
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -51,6 +60,12 @@ export function parseStoredState(value: unknown): StoredState {
     },
     lastOpenedAt:
       typeof value.lastOpenedAt === "string" ? value.lastOpenedAt : null,
+    activeScan: isRecord(value.activeScan)
+      ? (value.activeScan as unknown as ActiveScan)
+      : null,
+    snapshots: Array.isArray(value.snapshots)
+      ? (value.snapshots as ScanSnapshot[])
+      : [],
   };
 }
 
@@ -70,9 +85,24 @@ export async function getState(): Promise<StoredState> {
   return parseStoredState(raw[STORAGE_KEY]);
 }
 
+async function writeState(state: StoredState): Promise<void> {
+  await chrome.storage.local.set({ [STORAGE_KEY]: state });
+}
+
 export async function setState(state: StoredState): Promise<void> {
   await enqueueWrite(async () => {
-    await chrome.storage.local.set({ [STORAGE_KEY]: state });
+    await writeState(state);
+  });
+}
+
+export async function updateState(
+  updater: (current: StoredState) => StoredState,
+): Promise<StoredState> {
+  return enqueueWrite(async () => {
+    const current = await getState();
+    const next = updater(current);
+    await writeState(next);
+    return next;
   });
 }
 
@@ -80,33 +110,37 @@ export async function updateSettings(patch: {
   xSource?: Settings["xSource"];
   platforms?: Partial<PlatformFlags>;
 }): Promise<StoredState> {
-  return enqueueWrite(async () => {
-    const current = await getState();
-    const next: StoredState = {
-      ...current,
-      settings: {
-        xSource: patch.xSource ?? current.settings.xSource,
-        platforms: {
-          ...current.settings.platforms,
-          ...patch.platforms,
-        },
+  return updateState((current) => ({
+    ...current,
+    settings: {
+      xSource: patch.xSource ?? current.settings.xSource,
+      platforms: {
+        ...current.settings.platforms,
+        ...patch.platforms,
       },
-    };
-    await chrome.storage.local.set({ [STORAGE_KEY]: next });
-    return next;
-  });
+    },
+  }));
 }
 
 export async function markOpened(): Promise<StoredState> {
-  return enqueueWrite(async () => {
-    const current = await getState();
-    const next: StoredState = {
-      ...current,
-      lastOpenedAt: new Date().toISOString(),
-    };
-    await chrome.storage.local.set({ [STORAGE_KEY]: next });
-    return next;
-  });
+  return updateState((current) => ({
+    ...current,
+    lastOpenedAt: new Date().toISOString(),
+  }));
+}
+
+export async function saveActiveScan(scan: ActiveScan | null): Promise<StoredState> {
+  return updateState((current) => ({
+    ...current,
+    activeScan: scan,
+  }));
+}
+
+export async function pushSnapshot(snapshot: ScanSnapshot): Promise<StoredState> {
+  return updateState((current) => ({
+    ...current,
+    snapshots: [snapshot, ...current.snapshots].slice(0, MAX_SNAPSHOTS),
+  }));
 }
 
 export function subscribeState(

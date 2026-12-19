@@ -1,13 +1,22 @@
-import { requestSessionStatus } from "../shared/messages";
+import {
+  cancelScan,
+  requestSessionStatus,
+  resumeScan,
+  startScan,
+} from "../shared/messages";
 import { PLATFORMS } from "../shared/platforms";
 import { markOpened, subscribeState, updateSettings } from "../shared/storage";
 import type {
+  GraphMatch,
   PlatformId,
+  ScanKind,
   SessionStatus,
   StoredState,
   TabPresence,
   XSourceList,
 } from "../shared/types";
+import { downloadText, snapshotToCsv, snapshotToJson } from "../scan/export";
+import { OPTIONAL_WEB_ORIGINS } from "../shared/constants";
 
 type Surface = "popup" | "sidepanel";
 
@@ -82,7 +91,7 @@ function sessionCard(): HTMLElement {
   card.append(statusRow("x", "X"), statusRow("devto", "dev.to"));
   const hint = el("p", "hint");
   hint.textContent =
-    "Open a signed-in X tab and your dev.to dashboard so later scans can read mutuals, following, and followers from the page.";
+    "Keep a signed-in X tab open. For the reverse scan, stay signed in on dev.to as well.";
   card.append(hint);
   return card;
 }
@@ -114,30 +123,44 @@ function scanCard(surface: Surface): HTMLElement {
   card.append(heading("Scanners"));
   card.append(
     scanRow(
+      "x-to-dev",
       "X → Dev platforms",
-      "Milestone 2 reads mutuals or following from X, then verifies matches.",
+      "Reads mutuals or following from X, then keeps only proof-backed matches.",
     ),
     scanRow(
+      "devto-to-x",
       "dev.to → X",
-      "Milestone 3 reads your dev.to following and followers, then resolves X handles.",
+      "Reads your dev.to following and followers, then resolves X handles.",
     ),
   );
 
+  const progress = el("p", "hint");
+  progress.id = "scan-progress";
+  card.append(progress);
+
+  const actions = el("div", "actions");
+  const cancel = document.createElement("button");
+  cancel.id = "cancel-scan";
+  cancel.type = "button";
+  cancel.textContent = "Cancel";
+  const resume = document.createElement("button");
+  resume.id = "resume-scan";
+  resume.type = "button";
+  resume.textContent = "Resume";
+  actions.append(cancel, resume);
   if (surface === "popup") {
-    const actions = el("div", "actions");
     const openPanel = document.createElement("button");
     openPanel.className = "primary";
     openPanel.id = "open-panel";
     openPanel.type = "button";
     openPanel.textContent = "Open side panel";
     actions.append(openPanel);
-    card.append(actions);
   }
-
+  card.append(actions);
   return card;
 }
 
-function scanRow(title: string, copy: string): HTMLElement {
+function scanRow(kind: ScanKind, title: string, copy: string): HTMLElement {
   const row = el("div", "scan-row");
   const text = el("div", "scan-copy");
   const strong = document.createElement("strong");
@@ -147,8 +170,9 @@ function scanRow(title: string, copy: string): HTMLElement {
   text.append(strong, hint);
   const button = document.createElement("button");
   button.type = "button";
-  button.disabled = true;
-  button.textContent = "Soon";
+  button.className = "primary";
+  button.dataset.scan = kind;
+  button.textContent = "Scan";
   row.append(text, button);
   return row;
 }
@@ -194,10 +218,21 @@ function settingsCard(): HTMLElement {
 function resultsCard(): HTMLElement {
   const card = el("section", "card");
   card.append(heading("Matches"));
-  const empty = el("div", "empty");
-  empty.textContent =
-    "No scan yet. Confirmed matches will appear here with the proof that linked the profiles, such as a linked X handle or a GitHub hop.";
-  card.append(empty);
+  const list = document.createElement("div");
+  list.id = "match-list";
+  card.append(list);
+
+  const actions = el("div", "actions");
+  const json = document.createElement("button");
+  json.id = "export-json";
+  json.type = "button";
+  json.textContent = "Export JSON";
+  const csv = document.createElement("button");
+  csv.id = "export-csv";
+  csv.type = "button";
+  csv.textContent = "Export CSV";
+  actions.append(json, csv);
+  card.append(actions);
   return card;
 }
 
@@ -256,6 +291,30 @@ function paintState(root: HTMLElement, state: StoredState): void {
     input.checked = state.settings.platforms[id];
   }
 
+  const scan = state.activeScan;
+  const busy = scan?.status === "collecting" || scan?.status === "running";
+  for (const button of root.querySelectorAll<HTMLButtonElement>("button[data-scan]")) {
+    button.disabled = Boolean(busy);
+  }
+  const cancel = root.querySelector<HTMLButtonElement>("#cancel-scan");
+  const resume = root.querySelector<HTMLButtonElement>("#resume-scan");
+  if (cancel) {
+    cancel.disabled = !busy;
+  }
+  if (resume) {
+    resume.disabled = !(scan?.status === "cancelled" || scan?.status === "error");
+  }
+
+  const progress = root.querySelector("#scan-progress");
+  if (progress) {
+    progress.textContent =
+      scan?.error ??
+      scan?.progress.message ??
+      "Start a scan after the source tabs are ready.";
+  }
+
+  paintMatches(root, state);
+
   const footerNode = root.querySelector("#footer");
   if (footerNode) {
     const opened = state.lastOpenedAt
@@ -263,6 +322,56 @@ function paintState(root: HTMLElement, state: StoredState): void {
       : "";
     footerNode.textContent = `${opened}All data stays in chrome.storage.local on this device. Zero telemetry.`;
   }
+}
+
+function paintMatches(root: HTMLElement, state: StoredState): void {
+  const list = root.querySelector("#match-list");
+  if (!list) {
+    return;
+  }
+  const snapshot = state.snapshots[0];
+  const matches = snapshot?.matches ?? state.activeScan?.matches ?? [];
+  list.replaceChildren();
+  if (matches.length === 0) {
+    const empty = el("div", "empty");
+    empty.textContent =
+      "No confirmed matches yet. Username collisions stay out of this list unless a proof signal is present.";
+    list.append(empty);
+    return;
+  }
+
+  for (const match of matches) {
+    list.append(matchRow(match, snapshot?.kind ?? state.activeScan?.kind ?? "x-to-dev"));
+  }
+}
+
+function matchRow(match: GraphMatch, kind: ScanKind): HTMLElement {
+  const row = el("article", "match");
+  const title = document.createElement("strong");
+  title.textContent =
+    kind === "devto-to-x"
+      ? `${match.source.handle} → ${match.xHandle ? `@${match.xHandle}` : "unresolved"}`
+      : `@${match.source.handle}`;
+  row.append(title);
+
+  if (kind === "devto-to-x" && match.alreadyFollowsOnX === false) {
+    const flag = el("span", "flag");
+    flag.textContent = "Not followed on X";
+    row.append(flag);
+  }
+
+  for (const platform of match.platforms) {
+    const line = el("div", "match-line");
+    const label = document.createElement("span");
+    label.textContent = `${platform.platform}: ${platform.username}`;
+    const proof = el("span", platform.isNew ? "proof new" : "proof");
+    proof.textContent = platform.isNew
+      ? `${platform.proof.label} · new`
+      : platform.proof.label;
+    line.append(label, proof);
+    row.append(line);
+  }
+  return row;
 }
 
 function xDetail(presence: TabPresence): string {
@@ -308,11 +417,50 @@ function bind(root: HTMLElement, surface: Surface): void {
     });
   }
 
+  for (const button of root.querySelectorAll<HTMLButtonElement>("button[data-scan]")) {
+    button.addEventListener("click", () => {
+      const kind = button.dataset.scan as ScanKind;
+      void beginScan(kind);
+    });
+  }
+
+  root.querySelector("#cancel-scan")?.addEventListener("click", () => {
+    void cancelScan();
+  });
+  root.querySelector("#resume-scan")?.addEventListener("click", () => {
+    void resumeScan();
+  });
+  root.querySelector("#export-json")?.addEventListener("click", () => {
+    void exportLatest("json");
+  });
+  root.querySelector("#export-csv")?.addEventListener("click", () => {
+    void exportLatest("csv");
+  });
+
   if (surface === "popup") {
     root.querySelector("#open-panel")?.addEventListener("click", () => {
       void openSidePanel();
     });
   }
+}
+
+async function beginScan(kind: ScanKind): Promise<void> {
+  await chrome.permissions.request({ origins: [...OPTIONAL_WEB_ORIGINS] });
+  await startScan(kind);
+}
+
+async function exportLatest(format: "json" | "csv"): Promise<void> {
+  const { getState } = await import("../shared/storage");
+  const state = await getState();
+  const snapshot = state.snapshots[0];
+  if (!snapshot) {
+    return;
+  }
+  if (format === "json") {
+    downloadText(`x-dev-graph-${snapshot.kind}.json`, snapshotToJson(snapshot), "application/json");
+    return;
+  }
+  downloadText(`x-dev-graph-${snapshot.kind}.csv`, snapshotToCsv(snapshot), "text/csv");
 }
 
 async function openSidePanel(): Promise<void> {

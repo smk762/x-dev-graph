@@ -1,16 +1,25 @@
-import type { RuntimeMessage, SessionStatus } from "./types";
+import type { RuntimeMessage, ScanKind, SessionStatus } from "./types";
+
+const MESSAGE_TYPES = new Set([
+  "GET_SESSION_STATUS",
+  "SESSION_STATUS",
+  "GET_PAGE_REPORT",
+  "PAGE_REPORT",
+  "START_SCAN",
+  "CANCEL_SCAN",
+  "RESUME_SCAN",
+  "COLLECT_X_LIST",
+  "COLLECT_DEVTO_LIST",
+  "COLLECTED_LIST",
+  "COLLECT_ERROR",
+  "SCAN_UPDATED",
+]);
 
 export function isRuntimeMessage(value: unknown): value is RuntimeMessage {
   if (typeof value !== "object" || value === null || !("type" in value)) {
     return false;
   }
-  const type = (value as { type: unknown }).type;
-  return (
-    type === "GET_SESSION_STATUS" ||
-    type === "SESSION_STATUS" ||
-    type === "GET_PAGE_REPORT" ||
-    type === "PAGE_REPORT"
-  );
+  return MESSAGE_TYPES.has(String((value as { type: unknown }).type));
 }
 
 export async function requestSessionStatus(): Promise<SessionStatus> {
@@ -26,6 +35,21 @@ export async function requestSessionStatus(): Promise<SessionStatus> {
     x: emptyPresence(),
     devto: emptyPresence(),
   };
+}
+
+export async function startScan(kind: ScanKind): Promise<void> {
+  await chrome.runtime.sendMessage({
+    type: "START_SCAN",
+    kind,
+  } satisfies RuntimeMessage);
+}
+
+export async function cancelScan(): Promise<void> {
+  await chrome.runtime.sendMessage({ type: "CANCEL_SCAN" } satisfies RuntimeMessage);
+}
+
+export async function resumeScan(): Promise<void> {
+  await chrome.runtime.sendMessage({ type: "RESUME_SCAN" } satisfies RuntimeMessage);
 }
 
 function emptyPresence(): SessionStatus["x"] {
