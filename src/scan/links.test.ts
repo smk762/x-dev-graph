@@ -12,8 +12,16 @@ import type { GraphMatch, ScanSnapshot } from "../shared/types";
 describe("link extraction", () => {
   it("reads X handles from bios and profile URLs", () => {
     expect(
-      extractXHandles("Find me at https://x.com/dragonhound3 and @otherdev"),
+      extractXHandles("Find me at https://x.com/dragonhound3 or Twitter: @otherdev."),
     ).toEqual(["dragonhound3", "otherdev"]);
+  });
+
+  it("ignores handles that are not tied to X", () => {
+    expect(
+      extractXHandles(
+        "@media @context, @alice.bsky.social, netflix.com/title, x.com/bob/status/1, x.com/intent/follow",
+      ),
+    ).toEqual([]);
   });
 
   it("does not treat a bare username as proof", () => {

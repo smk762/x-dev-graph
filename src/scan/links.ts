@@ -1,9 +1,11 @@
 const URL_RE = /https?:\/\/[^\s)\]>'"]+/gi;
-const X_HANDLE_RE = /(?:^|[^A-Za-z0-9_])@([A-Za-z0-9_]{1,15})\b/g;
+// A bare @name is ambiguous (Bluesky mention, CSS at-rule), so the text must name X.
+const X_MENTION_RE =
+  /(?:^|[^A-Za-z0-9_.])(?:twitter|x)(?:\s*[:\-–|/(]\s*|\s+)@([A-Za-z0-9_]{1,15})(?!\.?[A-Za-z0-9_])/gi;
 const X_URL_RE =
-  /(?:https?:\/\/)?(?:www\.)?(?:x|twitter)\.com\/(?:#!\/)?@?([A-Za-z0-9_]{1,15})(?![A-Za-z0-9_])/gi;
+  /(?<![A-Za-z0-9.-])(?:www\.|mobile\.)?(?:x|twitter)\.com\/(?:#!\/)?@?([A-Za-z0-9_]{1,15})(?![A-Za-z0-9_]|\/[A-Za-z])/gi;
 
-const RESERVED_X = new Set([
+export const RESERVED_X = new Set([
   "home",
   "explore",
   "search",
@@ -12,6 +14,12 @@ const RESERVED_X = new Set([
   "share",
   "settings",
   "compose",
+  "hashtag",
+  "login",
+  "messages",
+  "notifications",
+  "privacy",
+  "tos",
 ]);
 
 export function unique(values: string[]): string[] {
@@ -38,7 +46,7 @@ export function extractXHandles(text: string | null | undefined): string[] {
       handles.push(handle.toLowerCase());
     }
   }
-  for (const match of text.matchAll(X_HANDLE_RE)) {
+  for (const match of text.matchAll(X_MENTION_RE)) {
     const handle = match[1];
     if (handle && !RESERVED_X.has(handle.toLowerCase())) {
       handles.push(handle.toLowerCase());
@@ -148,6 +156,7 @@ export function looksLikePersonalSite(url: string): boolean {
     return false;
   }
   const blocked = [
+    "t.co",
     "x.com",
     "twitter.com",
     "dev.to",

@@ -302,3 +302,50 @@ select {
 #scan-progress {
   margin-top: 10px;
 }
+
+.lookup-form {
+  display: flex;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.lookup-form select {
+  width: auto;
+}
+
+.lookup-form input {
+  flex: 1;
+  min-width: 0;
+  font: inherit;
+  background: var(--bg);
+  color: var(--text);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 8px;
+}
+
+#lookup-result .match {
+  margin-top: 8px;
+}
+
+#lookup-result .hint {
+  margin-top: 8px;
+}
+
+.match a,
+.match-line a {
+  color: inherit;
+  text-decoration: underline;
+  text-decoration-color: var(--line);
+  text-underline-offset: 2px;
+}
+
+.match a:hover,
+.match-line a:hover {
+  text-decoration-color: currentColor;
+}
+
+.hint.warning {
+  color: var(--warn);
+  margin-bottom: 8px;
+}

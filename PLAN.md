@@ -59,6 +59,10 @@ A match is confirmed only when at least one proof signal is present:
 1. **Direct cross-link.** Example: dev.to `twitter_username`, or a Bluesky / GitHub / Hashnode / Substack profile that links back to X.
 2. **Multi-hop match.** X bio or URL → personal website → GitHub profile, social links, or README → target platform.
 
+Proof comes only from links a person listed on their own profile: GitHub `rel="me"` links and profile README, Hashnode `ProfilePage` data, Substack `userLinks`. Handles elsewhere in the page source (avatar alt text, `twitter:site`, site footers) are not proof.
+
+"Not followed on X" is shown only when the whole X following list was read. Otherwise the status is unknown.
+
 Username equality alone is never enough. In real testing on `@dragonhound3` (102 X mutuals), 4 of 9 confirmed dev.to profiles used a completely different username than X and were found only through website or GitHub hops.
 
 For **dev.to → X**:
@@ -111,9 +115,15 @@ No account tokens are stored. Session cookies stay in the browser and are used o
 - Highlight profiles discovered since the previous scan
 - Export CSV and JSON
 
+### Single-profile search (done)
+
+- Look up one X or dev.to profile by handle or link, without a scan
+- Same proof rules as a scan; same-username accounts are listed separately as unproven
+- Keeps only the latest search and never writes a snapshot
+
 ### Milestone 5 — Chrome Web Store prep (in repo, store upload remaining)
 
-- Listing copy, icons, screenshot checklist
+- Listing copy, icons, screenshots, promo tile
 - Privacy disclosures consistent with `PRIVACY.md`
 - GitHub release zip; Chrome Web Store upload stays manual
 

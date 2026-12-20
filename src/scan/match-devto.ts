@@ -1,11 +1,11 @@
-import type { GraphMatch, SourcePerson } from "../shared/types";
+import type { GraphMatch, SourcePerson, XFollowing } from "../shared/types";
 import { lookupDevto, lookupGithub, lookupWebsite } from "./lookups";
 import { extractXHandles, sameHandle, unique } from "./links";
 import { PROOF_LABELS, proof } from "./proof";
 
 export async function resolveDevtoToX(
   person: SourcePerson,
-  xFollowing: Set<string>,
+  xFollowing: XFollowing,
 ): Promise<GraphMatch> {
   const user = await lookupDevto(person.handle);
   if (!user) {
@@ -14,7 +14,7 @@ export async function resolveDevtoToX(
       platforms: [],
       xHandle: null,
       alreadyFollowsOnX: null,
-      unresolvedReason: "dev.to profile lookup failed",
+      unresolvedReason: "dev.to has no such profile, or it could not be reached.",
     };
   }
 
@@ -32,7 +32,7 @@ export async function resolveDevtoToX(
 
   if (user.github_username) {
     const github = await lookupGithub(user.github_username);
-    const handle = github?.xHandles.find(Boolean);
+    const handle = github?.ownXHandle;
     if (handle) {
       return confirmed(person, handle, xFollowing, {
         kind: "github_hop",
@@ -48,7 +48,7 @@ export async function resolveDevtoToX(
 
   if (user.website_url) {
     const site = await lookupWebsite(user.website_url);
-    const fromSite = site?.xHandles[0];
+    const fromSite = site?.ownXHandle;
     if (fromSite) {
       return confirmed(person, fromSite, xFollowing, {
         kind: "website_hop",
@@ -62,7 +62,7 @@ export async function resolveDevtoToX(
     }
     for (const githubUser of site?.github ?? []) {
       const github = await lookupGithub(githubUser);
-      const handle = github?.xHandles[0];
+      const handle = github?.ownXHandle;
       if (handle) {
         return confirmed(person, handle, xFollowing, {
           kind: "multi_hop",
@@ -108,7 +108,7 @@ export async function resolveDevtoToX(
 function confirmed(
   person: SourcePerson,
   xHandle: string,
-  xFollowing: Set<string>,
+  xFollowing: XFollowing,
   proofValue: GraphMatch["platforms"][number]["proof"],
 ): GraphMatch {
   const normalized = xHandle.replace(/^@/, "");
@@ -123,9 +123,17 @@ function confirmed(
       },
     ],
     xHandle: normalized,
-    alreadyFollowsOnX: [...xFollowing].some((handle) => sameHandle(handle, normalized)),
+    alreadyFollowsOnX: followStatus(normalized, xFollowing),
     unresolvedReason: null,
   };
+}
+
+/** "Not followed" needs the whole list; a partial one can only confirm a follow. */
+function followStatus(xHandle: string, following: XFollowing): boolean | null {
+  if ([...following.handles].some((handle) => sameHandle(handle, xHandle))) {
+    return true;
+  }
+  return following.complete ? false : null;
 }
 
 export function mergePeople(groups: SourcePerson[][]): SourcePerson[] {

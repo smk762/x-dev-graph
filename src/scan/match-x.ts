@@ -7,6 +7,7 @@ import type {
 } from "../shared/types";
 import {
   candidateUsernames,
+  expandShortLink,
   lookupBluesky,
   lookupDevto,
   lookupGithub,
@@ -28,7 +29,13 @@ export async function matchXPerson(
   person: SourcePerson,
   platforms: PlatformFlags,
 ): Promise<{ match: GraphMatch | null; collision: GraphMatch | null }> {
-  const bioUrls = unique([...(person.urls ?? []), ...extractUrls(person.bio)]);
+  const bioUrls: string[] = [];
+  for (const url of unique([...(person.urls ?? []), ...extractUrls(person.bio)])) {
+    const expanded = await expandShortLink(url);
+    if (expanded && !bioUrls.includes(expanded)) {
+      bioUrls.push(expanded);
+    }
+  }
   const confirmed: PlatformMatch[] = [];
   const collisions: PlatformMatch[] = [];
 
@@ -77,14 +84,10 @@ export async function matchXPerson(
     bioUrls.filter(looksLikePersonalSite).concat(githubProfile?.website ? [githubProfile.website] : []),
   );
 
-  const hoppedGithubUsers = new Set<string>();
   for (const site of websiteUrls) {
     const page = await lookupWebsite(site);
     if (!page) {
       continue;
-    }
-    for (const username of page.github) {
-      hoppedGithubUsers.add(username);
     }
     if (!githubProfile) {
       for (const username of page.github) {

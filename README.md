@@ -17,7 +17,7 @@ A match is confirmed only with proof. Bare username collisions are ignored. See 
 
 ## Current status
 
-Milestones 1–4 are implemented: scaffold, both scanners, proof labels, cancel/resume, local snapshots, new-match highlighting, and CSV/JSON export. Milestone 5 store assets live in [`store/`](store/).
+Milestones 1–4 are implemented: scaffold, both scanners, proof labels, cancel/resume, local snapshots, new-match highlighting, and CSV/JSON export. You can also look up one profile at a time. Milestone 5 store assets live in [`store/`](store/).
 
 ## Requirements
 
@@ -41,12 +41,18 @@ Load the unpacked extension:
 
 Click the toolbar icon for the popup, then **Open side panel** for the full workspace.
 
+How to look up one person:
+
+1. Under **Find one person**, pick X or dev.to and enter a handle, or paste a profile link.
+2. For X, the extension opens the profile in a background tab, reads the bio and website, then closes the tab.
+3. Proven matches show their proof. Accounts that only share the username are listed separately as unproven.
+
 How to scan:
 
 1. Sign in to X, and to dev.to if you want the reverse scan.
 2. Open the side panel and start **X → Dev platforms** or **dev.to → X**.
-3. If asked, allow optional website access so personal-site hops can be verified.
-4. Keep the source tab open while the scan runs. Cancel and resume from the same panel.
+3. If asked, allow optional website access so personal-site hops can be verified. Only the side panel asks; the popup uses whatever you already allowed.
+4. The extension brings your X or dev.to tab to the front while it reads the list, because X only loads more rows in a visible tab. Keep that tab open and in front until matching starts. Cancel and resume from the same panel.
 
 ## Scripts
 

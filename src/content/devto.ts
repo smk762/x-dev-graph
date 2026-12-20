@@ -101,8 +101,10 @@ async function collectDevtoList(): Promise<CollectedList> {
     }
   }
 
+  // Chrome ends the service worker if one message takes five minutes to answer.
+  const deadline = Date.now() + 200_000;
   let stableRounds = 0;
-  for (let round = 0; round < 20 && stableRounds < 3; round += 1) {
+  while (stableRounds < 3 && Date.now() < deadline) {
     const before = people.size;
     for (const person of readDashboardPeople(listKind)) {
       people.set(person.handle.toLowerCase(), person);
@@ -112,7 +114,11 @@ async function collectDevtoList(): Promise<CollectedList> {
     await wait(500);
   }
 
-  return { people: [...people.values()], pageUrl: location.href };
+  return {
+    people: [...people.values()],
+    pageUrl: location.href,
+    complete: stableRounds >= 3,
+  };
 }
 
 async function fetchFollowingPages(): Promise<SourcePerson[]> {

@@ -6,18 +6,17 @@ import type {
   TabPresence,
 } from "../shared/types";
 import { dashboardListFromUrl, isDevtoUrl, isXUrl } from "../shared/urls";
-import { requestCancel, resumeScan, startScan } from "../scan/runner";
+import { lookupProfile, releaseInterruptedLookup } from "../scan/lookup";
+import { recoverScan, requestCancel, resumeScan, startScan } from "../scan/runner";
 
 const reportsByTab = new Map<number, PageReport>();
 
 chrome.runtime.onInstalled.addListener(() => {
   void chrome.sidePanel.setPanelBehavior({ openPanelOnActionClick: false });
-  void resumeScan();
 });
 
-chrome.runtime.onStartup.addListener(() => {
-  void resumeScan();
-});
+// Wakes the worker with the browser so the recovery below runs.
+chrome.runtime.onStartup.addListener(() => undefined);
 
 chrome.tabs.onRemoved.addListener((tabId) => {
   reportsByTab.delete(tabId);
@@ -43,21 +42,32 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   }
 
   if (message.type === "START_SCAN") {
-    void startScan(message.kind).then(() => sendResponse({ ok: true }));
-    return true;
+    // Reply at once: Chrome ends a worker whose message takes over five minutes.
+    void startScan(message.kind);
+    sendResponse({ ok: true });
+    return;
   }
 
   if (message.type === "CANCEL_SCAN") {
-    requestCancel();
+    void requestCancel();
     sendResponse({ ok: true });
     return;
   }
 
   if (message.type === "RESUME_SCAN") {
-    void resumeScan().then(() => sendResponse({ ok: true }));
-    return true;
+    void resumeScan();
+    sendResponse({ ok: true });
+    return;
+  }
+
+  if (message.type === "LOOKUP_PROFILE") {
+    void lookupProfile(message.kind, message.handle);
+    sendResponse({ ok: true });
   }
 });
+
+void recoverScan();
+void releaseInterruptedLookup();
 
 async function collectSessionStatus(): Promise<SessionStatus> {
   const tabs = await chrome.tabs.query({

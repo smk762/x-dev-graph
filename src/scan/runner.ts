@@ -1,40 +1,44 @@
-import { OPTIONAL_WEB_ORIGINS } from "../shared/constants";
 import {
   getState,
   pushSnapshot,
   saveActiveScan,
+  updateState,
 } from "../shared/storage";
-import type {
-  ActiveScan,
-  CollectedList,
-  RuntimeMessage,
-  ScanKind,
-  SourcePerson,
-} from "../shared/types";
-import { dashboardListFromUrl, isDevtoUrl, isXUrl } from "../shared/urls";
+import type { ActiveScan, CollectedList, ScanKind, SourcePerson } from "../shared/types";
 import { latestSnapshot, markNewMatches } from "./diff";
-import { sleep } from "./http";
+import { withKeepAlive } from "./keep-alive";
 import { mergePeople, resolveDevtoToX } from "./match-devto";
 import { matchXPerson } from "./match-x";
+import { collectDevtoPeople, collectXPeople } from "./tabs";
+
+const PARTIAL_LIST = "A source list was too long to read in full, so some people may be missing.";
+const UNKNOWN_FOLLOWS =
+  "Your full X following list could not be read, so some follow statuses are unknown.";
 
 let running = false;
 let cancelRequested = false;
 
-export function requestCancel(): void {
+export async function requestCancel(): Promise<void> {
   cancelRequested = true;
-}
-
-export async function startScan(kind: ScanKind): Promise<void> {
   if (running) {
     return;
   }
-  cancelRequested = false;
+  // The service worker restarted since the scan began, so no loop will see the flag.
+  await updateState((state) =>
+    state.activeScan && isBusy(state.activeScan)
+      ? { ...state, activeScan: cancelled(state.activeScan) }
+      : state,
+  );
+}
+
+export async function startScan(kind: ScanKind): Promise<void> {
+  const now = new Date().toISOString();
   const scan: ActiveScan = {
     id: crypto.randomUUID(),
     kind,
     status: "collecting",
-    startedAt: new Date().toISOString(),
-    updatedAt: new Date().toISOString(),
+    startedAt: now,
+    updatedAt: now,
     sourcePeople: [],
     cursor: 0,
     matches: [],
@@ -47,36 +51,80 @@ export async function startScan(kind: ScanKind): Promise<void> {
     },
     error: null,
     xFollowingHandles: [],
+    xFollowingComplete: false,
+    warning: null,
   };
-  await saveActiveScan(scan);
-  await runScan(scan.id);
+  await exclusively(async () => {
+    cancelRequested = false;
+    await saveActiveScan(scan);
+    await runScan(scan);
+  });
 }
 
 export async function resumeScan(): Promise<void> {
-  const state = await getState();
-  if (!state.activeScan) {
-    return;
-  }
-  cancelRequested = false;
-  await runScan(state.activeScan.id);
+  await exclusively(async () => {
+    cancelRequested = false;
+    const { activeScan } = await getState();
+    if (activeScan && activeScan.status !== "completed") {
+      await runScan(activeScan);
+    }
+  });
 }
 
-async function runScan(scanId: string): Promise<void> {
+/** Runs on every service worker start, to pick up a scan the last worker left behind. */
+export async function recoverScan(): Promise<void> {
+  // Look before taking the lock, or a Scan click that wakes the worker would be dropped.
+  const { activeScan } = await getState();
+  if (!activeScan || !isBusy(activeScan)) {
+    return;
+  }
+  await exclusively(async () => {
+    if (activeScan.sourcePeople.length > 0) {
+      await runScan(activeScan);
+      return;
+    }
+    // Collecting again takes over the user's tabs, so leave that for them to start.
+    await saveActiveScan({
+      ...activeScan,
+      status: "error",
+      error: "Reading the source list was interrupted. Resume to try again.",
+      updatedAt: new Date().toISOString(),
+    });
+  });
+}
+
+async function exclusively(task: () => Promise<void>): Promise<void> {
   if (running) {
     return;
   }
   running = true;
   try {
-    let scan = await loadScan(scanId);
-    if (!scan) {
-      return;
-    }
+    await withKeepAlive(task);
+  } finally {
+    running = false;
+  }
+}
 
+function isBusy(scan: ActiveScan): boolean {
+  return scan.status === "collecting" || scan.status === "running";
+}
+
+function cancelled(scan: ActiveScan): ActiveScan {
+  return {
+    ...scan,
+    status: "cancelled",
+    progress: { ...scan.progress, message: "Scan cancelled. Resume to continue." },
+    updatedAt: new Date().toISOString(),
+  };
+}
+
+async function runScan(initial: ActiveScan): Promise<void> {
+  let scan: ActiveScan = { ...initial, error: null };
+  try {
     if (scan.sourcePeople.length === 0) {
+      scan = { ...scan, status: "collecting" };
+      await saveActiveScan(scan);
       scan = await collectSources(scan);
-      if (!scan || scan.status === "error" || scan.status === "cancelled") {
-        return;
-      }
     }
 
     scan = {
@@ -92,21 +140,14 @@ async function runScan(scanId: string): Promise<void> {
     };
     await saveActiveScan(scan);
 
-    const following = new Set(scan.xFollowingHandles.map((handle) => handle.toLowerCase()));
+    const following = {
+      handles: new Set(scan.xFollowingHandles),
+      complete: scan.xFollowingComplete ?? false,
+    };
 
     for (let index = scan.cursor; index < scan.sourcePeople.length; index += 1) {
       if (cancelRequested) {
-        await saveActiveScan({
-          ...scan,
-          status: "cancelled",
-          cursor: index,
-          progress: {
-            ...scan.progress,
-            current: index,
-            message: "Scan cancelled. Resume to continue.",
-          },
-          updatedAt: new Date().toISOString(),
-        });
+        await saveActiveScan(cancelled(scan));
         return;
       }
 
@@ -157,6 +198,7 @@ async function runScan(scanId: string): Promise<void> {
       sourceCount: scan.sourcePeople.length,
       matches,
       collisions: scan.collisions,
+      warning: scan.warning ?? null,
     };
     await pushSnapshot(snapshot);
     await saveActiveScan({
@@ -172,207 +214,60 @@ async function runScan(scanId: string): Promise<void> {
       updatedAt: new Date().toISOString(),
     });
   } catch (error) {
-    const scan = await loadScan(scanId);
-    if (scan) {
-      await saveActiveScan({
-        ...scan,
-        status: "error",
-        error: error instanceof Error ? error.message : "Scan failed",
-        updatedAt: new Date().toISOString(),
-      });
-    }
-  } finally {
-    running = false;
+    await saveActiveScan({
+      ...scan,
+      status: "error",
+      error: error instanceof Error ? error.message : "Scan failed",
+      updatedAt: new Date().toISOString(),
+    });
   }
 }
 
-async function collectSources(scan: ActiveScan): Promise<ActiveScan | null> {
+async function collectSources(scan: ActiveScan): Promise<ActiveScan> {
   if (scan.kind === "x-to-dev") {
-    const state = await getState();
-    const people = await collectXPeople(state.settings.xSource);
-    const next: ActiveScan = {
-      ...scan,
-      sourcePeople: people,
-      xFollowingHandles: people.map((person) => person.handle),
-      progress: {
-        phase: "collecting",
-        current: people.length,
-        total: people.length,
-        message: `Collected ${people.length} X accounts.`,
-      },
-      updatedAt: new Date().toISOString(),
-    };
-    await saveActiveScan(next);
-    return next;
+    const { settings } = await getState();
+    const list = await collectXPeople(settings.xSource);
+    return collected(scan, list.people, "X", {
+      warning: list.complete ? null : PARTIAL_LIST,
+    });
   }
 
   const following = await collectDevtoPeople("following_users");
   const followers = await collectDevtoPeople("user_followers");
-  const people = mergePeople([following, followers]);
-  let xFollowingHandles: string[] = [];
-  try {
-    const xPeople = await collectXPeople("following");
-    xFollowingHandles = xPeople.map((person) => person.handle);
-  } catch {
-    xFollowingHandles = [];
-  }
+  const xList: CollectedList | null = await collectXPeople("following").catch(() => null);
+  const warnings = [
+    following.complete && followers.complete ? null : PARTIAL_LIST,
+    xList?.complete ? null : UNKNOWN_FOLLOWS,
+  ].filter(Boolean);
 
+  return collected(scan, mergePeople([following.people, followers.people]), "dev.to", {
+    xFollowingHandles: xList?.people.map((person) => person.handle) ?? [],
+    xFollowingComplete: xList?.complete ?? false,
+    warning: warnings.join(" ") || null,
+  });
+}
+
+async function collected(
+  scan: ActiveScan,
+  people: SourcePerson[],
+  label: string,
+  extra: Partial<ActiveScan>,
+): Promise<ActiveScan> {
+  if (people.length === 0) {
+    throw new Error(`No accounts found in your ${label} list.`);
+  }
   const next: ActiveScan = {
     ...scan,
+    ...extra,
     sourcePeople: people,
-    xFollowingHandles,
     progress: {
       phase: "collecting",
       current: people.length,
       total: people.length,
-      message: `Collected ${people.length} dev.to accounts.`,
+      message: `Collected ${people.length} ${label} accounts.`,
     },
     updatedAt: new Date().toISOString(),
   };
   await saveActiveScan(next);
   return next;
 }
-
-async function collectXPeople(source: "mutuals" | "following"): Promise<SourcePerson[]> {
-  const tab = await ensureTab(
-    (url) => isXUrl(url),
-    async (handle) => `https://x.com/${handle}/following`,
-  );
-  if (!tab.id) {
-    throw new Error("Open a signed-in X tab first.");
-  }
-  const list = await collectFromTab(tab.id, {
-    type: "COLLECT_X_LIST",
-    source,
-  });
-  return list.people;
-}
-
-async function collectDevtoPeople(
-  list: "following_users" | "user_followers",
-): Promise<SourcePerson[]> {
-  const tab = await ensureTab(
-    (url) => isDevtoUrl(url) && dashboardListFromUrl(url) === list,
-    async () => `https://dev.to/dashboard/${list}`,
-    (url) => isDevtoUrl(url),
-  );
-  if (!tab.id) {
-    throw new Error("Open a signed-in dev.to tab first.");
-  }
-  if (dashboardListFromUrl(tab.url) !== list) {
-    await chrome.tabs.update(tab.id, {
-      url: `https://dev.to/dashboard/${list}`,
-    });
-    await waitForTab(tab.id);
-  }
-  const collected = await collectFromTab(tab.id, { type: "COLLECT_DEVTO_LIST" });
-  return collected.people.map((person) => ({
-    ...person,
-    list: list === "following_users" ? "following" : "followers",
-  }));
-}
-
-async function ensureTab(
-  exact: (url: string | undefined) => boolean,
-  fallbackUrl: (handle: string) => Promise<string> | string,
-  loose?: (url: string | undefined) => boolean,
-): Promise<chrome.tabs.Tab> {
-  const tabs = await chrome.tabs.query({});
-  const exactTab = tabs.find((tab) => exact(tab.url));
-  if (exactTab) {
-    return exactTab;
-  }
-  const looseTab = tabs.find((tab) => (loose ?? exact)(tab.url));
-  if (looseTab?.id) {
-    const reportHandle = looseTab.url?.includes("x.com/")
-      ? await currentXHandle(looseTab.id)
-      : "dashboard";
-    const url = await fallbackUrl(reportHandle ?? "");
-    if (!reportHandle && url.includes("x.com//")) {
-      throw new Error("Could not read the signed-in X handle.");
-    }
-    await chrome.tabs.update(looseTab.id, { url });
-    await waitForTab(looseTab.id);
-    const updated = await chrome.tabs.get(looseTab.id);
-    return updated;
-  }
-  throw new Error("Open the signed-in source tab first.");
-}
-
-async function currentXHandle(tabId: number): Promise<string | null> {
-  try {
-    const response = (await chrome.tabs.sendMessage(tabId, {
-      type: "GET_PAGE_REPORT",
-    } satisfies RuntimeMessage)) as RuntimeMessage | undefined;
-    if (response?.type === "PAGE_REPORT") {
-      return response.report.handle;
-    }
-  } catch {
-    return null;
-  }
-  return null;
-}
-
-async function collectFromTab(
-  tabId: number,
-  message: RuntimeMessage,
-): Promise<CollectedList> {
-  await ensureContentScript(tabId);
-  const response = (await chrome.tabs.sendMessage(tabId, message)) as
-    | RuntimeMessage
-    | undefined;
-  if (response?.type === "COLLECTED_LIST") {
-    return response.list;
-  }
-  if (response?.type === "COLLECT_ERROR") {
-    throw new Error(response.error);
-  }
-  throw new Error("The source tab did not return a list.");
-}
-
-async function ensureContentScript(tabId: number): Promise<void> {
-  try {
-    await chrome.tabs.sendMessage(tabId, {
-      type: "GET_PAGE_REPORT",
-    } satisfies RuntimeMessage);
-  } catch {
-    const tab = await chrome.tabs.get(tabId);
-    const manifest = chrome.runtime.getManifest();
-    const entry = manifest.content_scripts?.find((script) =>
-      script.matches?.some((pattern) =>
-        isXUrl(tab.url) ? pattern.includes("x.com") : pattern.includes("dev.to"),
-      ),
-    );
-    if (!entry?.js?.length) {
-      throw new Error("Reload the source tab and try the scan again.");
-    }
-    await chrome.scripting.executeScript({
-      target: { tabId },
-      files: entry.js,
-    });
-    await sleep(400);
-  }
-}
-
-async function waitForTab(tabId: number): Promise<void> {
-  for (let i = 0; i < 40; i += 1) {
-    const tab = await chrome.tabs.get(tabId);
-    if (tab.status === "complete") {
-      await sleep(800);
-      return;
-    }
-    await sleep(250);
-  }
-}
-
-async function loadScan(scanId: string): Promise<ActiveScan | null> {
-  const state = await getState();
-  return state.activeScan?.id === scanId ? state.activeScan : state.activeScan;
-}
-
-export async function requestWebsitePermission(): Promise<boolean> {
-  return chrome.permissions.request({
-    origins: [...OPTIONAL_WEB_ORIGINS],
-  });
-}
-

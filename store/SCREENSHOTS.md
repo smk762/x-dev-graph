@@ -1,11 +1,19 @@
-# Screenshot checklist
+# Screenshots
 
-Capture these from a real signed-in Chrome profile after loading `dist/`:
+The images in `store/images/` show the real extension UI running against local demo pages. Every person in them is fictional, so no real follow list is published.
 
-1. Popup showing signed-in X and dev.to status
-2. Side panel with scanner controls and settings
-3. Confirmed matches with proof labels such as "Linked X handle" or "Verified via GitHub"
-4. Reverse scan flagging a dev.to connection who is not followed on X
-5. Export buttons and a completed scan timestamp
+1. Single-profile search with proof labels
+2. X to developer platforms results
+3. Reverse scan flagging a dev.to connection who is not followed on X
+4. Scanner controls and settings
 
-Do not include private DMs, emails, or unrelated tabs.
+Retake them when the UI changes. Use 1280x800, and do not show real people's follow lists, private DMs, emails or unrelated tabs.
+
+## Before each upload
+
+Demo pages do not prove that X or dev.to still use the markup the readers expect. Load `dist/` in a signed-in Chrome profile and check:
+
+- A single search for an X handle and for a dev.to username
+- Both scans, started from the X and dev.to home pages
+- Cancel, then Resume
+- The optional website access prompt, both allowed and declined
