@@ -1,5 +1,6 @@
 import {
   cancelScan,
+  lookupProfile,
   requestSessionStatus,
   resumeScan,
   startScan,
@@ -9,12 +10,15 @@ import { markOpened, subscribeState, updateSettings } from "../shared/storage";
 import type {
   GraphMatch,
   PlatformId,
+  PlatformMatch,
+  ProfileLookup,
   ScanKind,
   SessionStatus,
   StoredState,
   TabPresence,
   XSourceList,
 } from "../shared/types";
+import { parseProfileInput } from "../scan/profile-input";
 import { downloadText, snapshotToCsv, snapshotToJson } from "../scan/export";
 import { OPTIONAL_WEB_ORIGINS } from "../shared/constants";
 
@@ -26,6 +30,7 @@ export async function mountApp(root: HTMLElement, surface: Surface): Promise<voi
   root.replaceChildren(
     header(),
     sessionCard(),
+    lookupCard(),
     scanCard(surface),
     settingsCard(),
     resultsCard(),
@@ -116,6 +121,48 @@ function statusRow(id: "x" | "devto", label: string): HTMLElement {
   right.append(dot, pill);
   row.append(left, right);
   return row;
+}
+
+function lookupCard(): HTMLElement {
+  const card = el("section", "card");
+  card.append(heading("Find one person"));
+
+  const form = document.createElement("form");
+  form.id = "lookup-form";
+  form.className = "lookup-form";
+  const select = document.createElement("select");
+  select.id = "lookup-kind";
+  select.setAttribute("aria-label", "Profile type");
+  for (const [value, text] of [
+    ["x-to-dev", "X"],
+    ["devto-to-x", "dev.to"],
+  ] as const) {
+    const option = document.createElement("option");
+    option.value = value;
+    option.textContent = text;
+    select.append(option);
+  }
+  const input = document.createElement("input");
+  input.id = "lookup-input";
+  input.type = "text";
+  input.placeholder = "@handle or profile link";
+  input.autocomplete = "off";
+  input.spellcheck = false;
+  input.setAttribute("aria-label", "Handle or profile link");
+  const button = document.createElement("button");
+  button.id = "lookup-submit";
+  button.type = "submit";
+  button.className = "primary";
+  button.textContent = "Search";
+  form.append(select, input, button);
+
+  const status = el("p", "hint");
+  status.id = "lookup-status";
+  status.setAttribute("role", "status");
+  const result = document.createElement("div");
+  result.id = "lookup-result";
+  card.append(form, status, result);
+  return card;
 }
 
 function scanCard(surface: Surface): HTMLElement {
@@ -313,6 +360,7 @@ function paintState(root: HTMLElement, state: StoredState): void {
       "Start a scan after the source tabs are ready.";
   }
 
+  paintLookup(root, state.lookup);
   paintMatches(root, state);
 
   const footerNode = root.querySelector("#footer");
@@ -321,6 +369,48 @@ function paintState(root: HTMLElement, state: StoredState): void {
       ? `Last opened ${new Date(state.lastOpenedAt).toLocaleString()}. `
       : "";
     footerNode.textContent = `${opened}All data stays in chrome.storage.local on this device. Zero telemetry.`;
+  }
+}
+
+function paintLookup(root: HTMLElement, lookup: ProfileLookup | null): void {
+  const status = root.querySelector("#lookup-status");
+  const result = root.querySelector("#lookup-result");
+  const button = root.querySelector<HTMLButtonElement>("#lookup-submit");
+  if (!status || !result || !button) {
+    return;
+  }
+  button.disabled = lookup?.status === "running";
+  result.replaceChildren();
+  if (!lookup) {
+    status.textContent =
+      "Check a single profile without running a full scan. X profiles open briefly in a background tab.";
+    return;
+  }
+
+  const name =
+    lookup.kind === "x-to-dev" ? `@${lookup.handle} on X` : `${lookup.handle} on dev.to`;
+  if (lookup.status === "running") {
+    status.textContent = `Searching for ${name}…`;
+    return;
+  }
+  if (lookup.status === "error") {
+    status.textContent = lookup.error ?? "Search failed.";
+    return;
+  }
+
+  status.textContent = [
+    lookup.match ? `Found proof for ${name}.` : `No proven match for ${name}.`,
+    lookup.note,
+  ]
+    .filter(Boolean)
+    .join(" ");
+  if (lookup.match) {
+    result.append(matchRow(lookup.match, lookup.kind));
+  }
+  if (lookup.collision) {
+    const caption = el("p", "hint");
+    caption.textContent = "Same username, but nothing proves it is the same person:";
+    result.append(caption, ...lookup.collision.platforms.map(platformLine));
   }
 }
 
@@ -340,6 +430,12 @@ function paintMatches(root: HTMLElement, state: StoredState): void {
     return;
   }
 
+  if (snapshot?.warning) {
+    const warning = el("p", "hint warning");
+    warning.textContent = snapshot.warning;
+    list.append(warning);
+  }
+
   for (const match of matches) {
     list.append(matchRow(match, snapshot?.kind ?? state.activeScan?.kind ?? "x-to-dev"));
   }
@@ -348,10 +444,16 @@ function paintMatches(root: HTMLElement, state: StoredState): void {
 function matchRow(match: GraphMatch, kind: ScanKind): HTMLElement {
   const row = el("article", "match");
   const title = document.createElement("strong");
-  title.textContent =
-    kind === "devto-to-x"
-      ? `${match.source.handle} → ${match.xHandle ? `@${match.xHandle}` : "unresolved"}`
-      : `@${match.source.handle}`;
+  if (kind === "devto-to-x") {
+    title.append(
+      `${match.source.handle} → `,
+      match.xHandle
+        ? profileLink(`@${match.xHandle}`, `https://x.com/${match.xHandle}`)
+        : "unresolved",
+    );
+  } else {
+    title.append(profileLink(`@${match.source.handle}`, match.source.profileUrl));
+  }
   row.append(title);
 
   if (kind === "devto-to-x" && match.alreadyFollowsOnX === false) {
@@ -360,18 +462,32 @@ function matchRow(match: GraphMatch, kind: ScanKind): HTMLElement {
     row.append(flag);
   }
 
-  for (const platform of match.platforms) {
-    const line = el("div", "match-line");
-    const label = document.createElement("span");
-    label.textContent = `${platform.platform}: ${platform.username}`;
-    const proof = el("span", platform.isNew ? "proof new" : "proof");
-    proof.textContent = platform.isNew
-      ? `${platform.proof.label} · new`
-      : platform.proof.label;
-    line.append(label, proof);
-    row.append(line);
-  }
+  row.append(...match.platforms.map(platformLine));
   return row;
+}
+
+function platformLine(platform: PlatformMatch): HTMLElement {
+  const line = el("div", "match-line");
+  const label = document.createElement("span");
+  label.append(
+    `${platform.platform}: `,
+    profileLink(platform.username, platform.profileUrl),
+  );
+  const proof = el("span", platform.isNew ? "proof new" : "proof");
+  proof.textContent = platform.isNew
+    ? `${platform.proof.label} · new`
+    : platform.proof.label;
+  line.append(label, proof);
+  return line;
+}
+
+function profileLink(text: string, href: string): HTMLAnchorElement {
+  const link = document.createElement("a");
+  link.textContent = text;
+  link.href = href;
+  link.target = "_blank";
+  link.rel = "noopener noreferrer";
+  return link;
 }
 
 function xDetail(presence: TabPresence): string {
@@ -420,10 +536,14 @@ function bind(root: HTMLElement, surface: Surface): void {
   for (const button of root.querySelectorAll<HTMLButtonElement>("button[data-scan]")) {
     button.addEventListener("click", () => {
       const kind = button.dataset.scan as ScanKind;
-      void beginScan(kind);
+      void beginScan(kind, surface);
     });
   }
 
+  root.querySelector("#lookup-form")?.addEventListener("submit", (event) => {
+    event.preventDefault();
+    void beginLookup(root, surface);
+  });
   root.querySelector("#cancel-scan")?.addEventListener("click", () => {
     void cancelScan();
   });
@@ -444,9 +564,33 @@ function bind(root: HTMLElement, surface: Surface): void {
   }
 }
 
-async function beginScan(kind: ScanKind): Promise<void> {
-  await chrome.permissions.request({ origins: [...OPTIONAL_WEB_ORIGINS] });
+async function beginScan(kind: ScanKind, surface: Surface): Promise<void> {
+  await offerWebsiteAccess(surface);
   await startScan(kind);
+}
+
+async function beginLookup(root: HTMLElement, surface: Surface): Promise<void> {
+  const input = root.querySelector<HTMLInputElement>("#lookup-input");
+  const select = root.querySelector<HTMLSelectElement>("#lookup-kind");
+  const status = root.querySelector("#lookup-status");
+  if (!input || !select || !status) {
+    return;
+  }
+  const parsed = parseProfileInput(input.value, select.value as ScanKind);
+  if (!parsed.ok) {
+    status.textContent = parsed.error;
+    return;
+  }
+  select.value = parsed.kind;
+  await offerWebsiteAccess(surface);
+  await lookupProfile(parsed.kind, parsed.handle);
+}
+
+/** Chrome closes the popup when a permission prompt opens, which would drop the click. */
+async function offerWebsiteAccess(surface: Surface): Promise<void> {
+  if (surface === "sidepanel") {
+    await chrome.permissions.request({ origins: [...OPTIONAL_WEB_ORIGINS] });
+  }
 }
 
 async function exportLatest(format: "json" | "csv"): Promise<void> {

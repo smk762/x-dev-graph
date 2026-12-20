@@ -20,7 +20,6 @@ const allowedHosts = new Set([
   "https://*.hashnode.dev/*",
   "https://substack.com/*",
   "https://*.substack.com/*",
-  "https://bsky.app/*",
   "https://public.api.bsky.app/*",
 ]);
 

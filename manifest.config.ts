@@ -41,7 +41,6 @@ export default defineManifest((env) => ({
     "https://*.hashnode.dev/*",
     "https://substack.com/*",
     "https://*.substack.com/*",
-    "https://bsky.app/*",
     "https://public.api.bsky.app/*",
   ],
   optional_host_permissions: ["https://*/*"],

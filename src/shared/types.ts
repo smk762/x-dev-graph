@@ -87,6 +87,9 @@ export interface ActiveScan {
   progress: ScanProgress;
   error: string | null;
   xFollowingHandles: string[];
+  /** False when the X following list is missing or cut short. */
+  xFollowingComplete?: boolean;
+  warning?: string | null;
 }
 
 export interface ScanSnapshot {
@@ -96,6 +99,25 @@ export interface ScanSnapshot {
   sourceCount: number;
   matches: GraphMatch[];
   collisions: GraphMatch[];
+  warning?: string | null;
+}
+
+export interface ProfileLookup {
+  id: string;
+  kind: ScanKind;
+  handle: string;
+  status: "running" | "done" | "error";
+  createdAt: string;
+  match: GraphMatch | null;
+  /** Accounts that share the username but have no proof. */
+  collision: GraphMatch | null;
+  note: string | null;
+  error: string | null;
+}
+
+export interface XFollowing {
+  handles: Set<string>;
+  complete: boolean;
 }
 
 export interface StoredState {
@@ -104,6 +126,7 @@ export interface StoredState {
   lastOpenedAt: string | null;
   activeScan: ActiveScan | null;
   snapshots: ScanSnapshot[];
+  lookup: ProfileLookup | null;
 }
 
 export type SurfaceKind = "x" | "devto";
@@ -132,6 +155,8 @@ export interface SessionStatus {
 export interface CollectedList {
   people: SourcePerson[];
   pageUrl: string;
+  /** False when reading stopped before the end of the list. */
+  complete: boolean;
 }
 
 export type RuntimeMessage =
@@ -142,7 +167,10 @@ export type RuntimeMessage =
   | { type: "START_SCAN"; kind: ScanKind }
   | { type: "CANCEL_SCAN" }
   | { type: "RESUME_SCAN" }
-  | { type: "COLLECT_X_LIST"; source: XSourceList }
+  | { type: "LOOKUP_PROFILE"; kind: ScanKind; handle: string }
+  | { type: "COLLECT_X_LIST"; source: XSourceList; owner: string }
+  | { type: "COLLECT_X_PROFILE"; handle: string }
+  | { type: "COLLECTED_PROFILE"; person: SourcePerson }
   | { type: "COLLECT_DEVTO_LIST" }
   | { type: "COLLECTED_LIST"; list: CollectedList }
   | { type: "COLLECT_ERROR"; error: string }

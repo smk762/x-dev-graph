@@ -64,7 +64,7 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
     return;
   }
   if (message.type === "COLLECT_X_LIST") {
-    void collectXList(message.source)
+    void collectXList(message.source, message.owner)
       .then((list) => {
         sendResponse({ type: "COLLECTED_LIST", list } satisfies RuntimeMessage);
       })
@@ -76,33 +76,110 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
       });
     return true;
   }
+  if (message.type === "COLLECT_X_PROFILE") {
+    void collectXProfile(message.handle)
+      .then((person) => {
+        sendResponse({ type: "COLLECTED_PROFILE", person } satisfies RuntimeMessage);
+      })
+      .catch((error: unknown) => {
+        sendResponse({
+          type: "COLLECT_ERROR",
+          error:
+            error instanceof Error ? error.message : "The X profile could not be read.",
+        } satisfies RuntimeMessage);
+      });
+    return true;
+  }
 });
 
-async function collectXList(source: XSourceList): Promise<CollectedList> {
-  if (!/\/(following|verified_followers|followers)\/?$/.test(location.pathname)) {
-    throw new Error("Open your X following list so the scan can read it.");
+// Chrome ends the service worker if one message takes five minutes to answer.
+const LIST_DEADLINE_MS = 240_000;
+const FIRST_ROW_TIMEOUT_MS = 15_000;
+const PROFILE_TIMEOUT_MS = 15_000;
+
+async function collectXList(
+  source: XSourceList,
+  owner: string,
+): Promise<CollectedList> {
+  const [pageOwner, page] = location.pathname.split("/").filter(Boolean);
+  if (pageOwner?.toLowerCase() !== owner.toLowerCase() || page !== "following") {
+    throw new Error("X did not open your following list. Open it and try again.");
   }
 
   const people = new Map<string, SourcePerson>();
+  const seen = new Set<string>();
+  const startedAt = Date.now();
   let stableRounds = 0;
 
-  for (let round = 0; round < 40 && stableRounds < 4; round += 1) {
-    const before = people.size;
+  while (stableRounds < 4 && Date.now() - startedAt < LIST_DEADLINE_MS) {
+    const before = seen.size;
     for (const person of readVisiblePeople()) {
-      if (source === "mutuals" && person.followsYou === false) {
+      const key = person.handle.toLowerCase();
+      seen.add(key);
+      if (source === "mutuals" && !person.followsYou) {
         continue;
       }
-      people.set(person.handle.toLowerCase(), {
-        ...person,
-        list: source,
-      });
+      people.set(key, { ...person, list: source });
     }
-    stableRounds = people.size === before ? stableRounds + 1 : 0;
+    if (seen.size > before || isLoading()) {
+      stableRounds = 0;
+    } else if (seen.size > 0 || Date.now() - startedAt > FIRST_ROW_TIMEOUT_MS) {
+      stableRounds += 1;
+    }
     window.scrollTo(0, document.body.scrollHeight);
     await wait(700);
   }
 
-  return { people: [...people.values()], pageUrl: location.href };
+  return {
+    people: [...people.values()],
+    pageUrl: location.href,
+    complete: seen.size > 0 && stableRounds >= 4,
+  };
+}
+
+function isLoading(): boolean {
+  return Boolean(
+    document.querySelector('[data-testid="primaryColumn"] [role="progressbar"]'),
+  );
+}
+
+async function collectXProfile(handle: string): Promise<SourcePerson> {
+  const startedAt = Date.now();
+  while (Date.now() - startedAt < PROFILE_TIMEOUT_MS) {
+    const nameBlock = document.querySelector<HTMLElement>('[data-testid="UserName"]');
+    const shown = nameBlock?.textContent?.toLowerCase() ?? "";
+    if (nameBlock && shown.includes(`@${handle.toLowerCase()}`)) {
+      // The bio and website render just after the name.
+      await wait(500);
+      const bio = document.querySelector<HTMLElement>('[data-testid="UserDescription"]');
+      const website = document.querySelector<HTMLElement>('[data-testid="UserUrl"]');
+      return {
+        id: handle.toLowerCase(),
+        handle,
+        name: nameBlock.querySelector("span")?.textContent?.trim() || null,
+        bio: bio?.textContent?.trim() || null,
+        urls: [...linksIn(bio), ...linksIn(website)],
+        profileUrl: `https://x.com/${handle}`,
+      };
+    }
+    if (document.querySelector('[data-testid="emptyState"]')) {
+      throw new Error(`X shows no readable profile for @${handle}.`);
+    }
+    await wait(300);
+  }
+  throw new Error("The X profile did not load.");
+}
+
+/** The website block can itself be the anchor. */
+function linksIn(node: HTMLElement | null): string[] {
+  if (!node) {
+    return [];
+  }
+  const anchors = [...node.querySelectorAll<HTMLAnchorElement>("a[href]")];
+  if (node instanceof HTMLAnchorElement) {
+    anchors.push(node);
+  }
+  return anchors.map((anchor) => anchor.href).filter((href) => href.startsWith("http"));
 }
 
 function readVisiblePeople(): SourcePerson[] {
@@ -117,17 +194,16 @@ function readVisiblePeople(): SourcePerson[] {
       continue;
     }
     const text = cell.innerText ?? "";
-    const links = [...cell.querySelectorAll<HTMLAnchorElement>("a[href]")]
-      .map((anchor) => anchor.href)
-      .filter((href) => href.startsWith("http"));
     people.push({
       id: handle.toLowerCase(),
       handle,
       name: cell.querySelector("span")?.textContent?.trim() ?? null,
       bio: text,
-      urls: links,
+      urls: linksIn(cell),
       profileUrl: `https://x.com/${handle}`,
-      followsYou: /follows you/i.test(text),
+      followsYou:
+        cell.querySelector('[data-testid="userFollowIndicator"]') !== null ||
+        /follows you/i.test(text),
     });
   }
   return people;

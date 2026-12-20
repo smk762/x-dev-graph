@@ -15,6 +15,7 @@ X Dev Graph is a local-first Chrome extension. It runs entirely in your browser.
 When you use it, the extension reads pages and public profile information needed to map your developer network:
 
 - Your signed-in X mutuals or following list, from an X tab you already have open
+- A single X profile you search for, opened in a background tab that closes after it is read
 - Your signed-in dev.to following and followers lists, from `dev.to/dashboard/following_users` and `dev.to/dashboard/user_followers`
 - Public profile fields on developer platforms, such as linked social handles, websites, and bios
 - Optional personal websites, only if you grant website access during a scan
@@ -28,6 +29,7 @@ The extension stores the following in `chrome.storage.local`:
 - UI settings, such as whether to read X mutuals or following
 - Scan progress, so a scan can be cancelled or resumed
 - Timestamped scan results and match proofs
+- Your most recent single-profile search and its result
 
 This data stays on your computer. Uninstalling the extension removes it with Chrome's extension storage, unless you export a copy yourself.
 

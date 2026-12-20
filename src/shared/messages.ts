@@ -8,7 +8,10 @@ const MESSAGE_TYPES = new Set([
   "START_SCAN",
   "CANCEL_SCAN",
   "RESUME_SCAN",
+  "LOOKUP_PROFILE",
   "COLLECT_X_LIST",
+  "COLLECT_X_PROFILE",
+  "COLLECTED_PROFILE",
   "COLLECT_DEVTO_LIST",
   "COLLECTED_LIST",
   "COLLECT_ERROR",
@@ -50,6 +53,14 @@ export async function cancelScan(): Promise<void> {
 
 export async function resumeScan(): Promise<void> {
   await chrome.runtime.sendMessage({ type: "RESUME_SCAN" } satisfies RuntimeMessage);
+}
+
+export async function lookupProfile(kind: ScanKind, handle: string): Promise<void> {
+  await chrome.runtime.sendMessage({
+    type: "LOOKUP_PROFILE",
+    kind,
+    handle,
+  } satisfies RuntimeMessage);
 }
 
 function emptyPresence(): SessionStatus["x"] {

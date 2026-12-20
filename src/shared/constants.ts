@@ -13,6 +13,7 @@ export const PLATFORM_IDS = [
 ] as const;
 
 export const LOOKUP_DELAY_MS = 450;
+export const LOOKUP_TIMEOUT_MS = 15_000;
 export const MAX_SNAPSHOTS = 12;
 export const OPTIONAL_WEB_ORIGINS = ["https://*/*"] as const;
 
@@ -26,6 +27,5 @@ export const REQUIRED_HOSTS = [
   "https://*.hashnode.dev/*",
   "https://substack.com/*",
   "https://*.substack.com/*",
-  "https://bsky.app/*",
   "https://public.api.bsky.app/*",
 ] as const;

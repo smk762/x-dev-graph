@@ -3,6 +3,7 @@ import { DEFAULT_PLATFORMS } from "./platforms";
 import type {
   ActiveScan,
   PlatformFlags,
+  ProfileLookup,
   ScanSnapshot,
   Settings,
   StoredState,
@@ -23,6 +24,7 @@ export const DEFAULT_STATE: StoredState = {
   lastOpenedAt: null,
   activeScan: null,
   snapshots: [],
+  lookup: null,
 };
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -66,6 +68,9 @@ export function parseStoredState(value: unknown): StoredState {
     snapshots: Array.isArray(value.snapshots)
       ? (value.snapshots as ScanSnapshot[])
       : [],
+    lookup: isRecord(value.lookup)
+      ? (value.lookup as unknown as ProfileLookup)
+      : null,
   };
 }
 
@@ -139,7 +144,10 @@ export async function saveActiveScan(scan: ActiveScan | null): Promise<StoredSta
 export async function pushSnapshot(snapshot: ScanSnapshot): Promise<StoredState> {
   return updateState((current) => ({
     ...current,
-    snapshots: [snapshot, ...current.snapshots].slice(0, MAX_SNAPSHOTS),
+    snapshots: [
+      snapshot,
+      ...current.snapshots.filter((item) => item.id !== snapshot.id),
+    ].slice(0, MAX_SNAPSHOTS),
   }));
 }
 
